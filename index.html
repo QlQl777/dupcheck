@@ -175,12 +175,15 @@ function render(){
     d.innerHTML=h; list.appendChild(d);
   });
 }
+/* 게시판의 '#1 · 1.1MB · 파일당 7P' 같은 정보 줄은 비교에서 제외 */
+const META_LINE=/^\s*#?\s*\d+\s*[·•∙・ㆍ‧]\s*\d+(\.\d+)?\s*[KMGT]?B(\s*[·•∙・ㆍ‧].*)?\s*$/i;
+function dropMeta(t){return t.split('\n').filter(l=>!META_LINE.test(l)).join('\n')}
 $('go').onclick=async()=>{
   const text=$('paste').value; if(!text.trim()){alert('비교할 목록을 붙여넣어 주세요');return}
   try{localStorage.setItem('paste',text)}catch(e){}
   $('go').disabled=true; $('go').textContent='비교 중...'; await sleep(30);
   try{
-    const j=JSON.parse(py.globals.get('compare_json')(text));
+    const j=JSON.parse(py.globals.get('compare_json')(dropMeta(text)));
     if(!j.ok){alert(j.error);return}
     ROWS=j.rows; DL=j.downloadable||[];
     $('resbox').style.display='block';
