@@ -26,6 +26,7 @@ textarea{width:100%;min-height:170px;border:1px solid var(--bd);border-radius:10
 .t{margin-top:3px;word-break:break-all}
 .o{margin-top:3px;color:var(--sub);font-size:13px;word-break:break-all}
 .sum{font-weight:700}
+#q{flex:1;min-width:0;font:16px inherit;border:1px solid var(--bd);border-radius:10px;padding:10px;background:var(--card);color:var(--tx)}
 .bar{height:6px;background:var(--bd);border-radius:9px;overflow:hidden;margin-top:8px}
 .bar i{display:block;height:100%;width:30%;background:var(--bl);animation:mv 1.2s infinite ease-in-out}
 @keyframes mv{0%{margin-left:-30%}100%{margin-left:100%}}
@@ -39,6 +40,14 @@ textarea{width:100%;min-height:170px;border:1px solid var(--bd);border-radius:10
     <button id="sync" disabled>PC 목록 새로 받기</button>
   </div>
   <div class="sub" id="msg" style="margin-top:6px"></div>
+</div>
+<div class="card">
+  <div class="row" style="flex-wrap:nowrap">
+    <input id="q" type="search" enterkeyhint="search" placeholder="보유 목록에서 제목 검색" autocomplete="off">
+    <button class="main" id="sbtn" style="white-space:nowrap">검색</button>
+  </div>
+  <div class="sub" id="ssum" style="margin-top:6px"></div>
+  <div id="slist" style="max-height:60vh;overflow:auto"></div>
 </div>
 <div class="card">
   <textarea id="paste" placeholder="여기에 인터넷 목록(제목들)을 붙여넣으세요"></textarea>
@@ -208,5 +217,39 @@ if(navigator.clipboard&&navigator.clipboard.readText&&window.isSecureContext){
   $('pst').onclick=async()=>{try{$('paste').value=await navigator.clipboard.readText()}catch(e){alert('붙여넣기 권한이 없어요')}};
 }
 try{const v=localStorage.getItem('paste'); if(v)$('paste').value=v}catch(e){}
+/* ---- 보유 목록 검색: 정확히 같은 제목 먼저, 그다음 포함된 제목 (각각 가나다순) ---- */
+const SEARCH_PY=`
+def search_json(q):
+    key = lambda t: ''.join(unicodedata.normalize('NFC', str(t)).split()).lower()
+    k = key(q)
+    out = []
+    with ENGINE.lock:
+        for pt, items in ENGINE.existing_files_t2.items():
+            tk = key(pt)
+            for o in items:
+                if tk == k:
+                    out.append([0, pt, o['name']])
+                elif k in tk or k in key(o['name']):
+                    out.append([1, pt, o['name']])
+    return json.dumps(out, ensure_ascii=False)
+`;
+let sTimer=null,sReady=false;
+function search(){
+  clearTimeout(sTimer);
+  const q=$('q').value.trim(), list=$('slist'), sum=$('ssum');
+  list.innerHTML='';
+  if(!q){sum.textContent='';return}
+  if(!py||!py.globals.get('status_json')){sum.textContent='엔진을 불러오는 중이에요. 잠시만 기다려 주세요.';sTimer=setTimeout(search,1000);return}
+  if(!sReady){py.runPython(SEARCH_PY);sReady=true}
+  const rows=JSON.parse(py.globals.get('search_json')(q));
+  const ko=new Intl.Collator('ko',{numeric:true});
+  rows.sort((a,b)=>a[0]-b[0]||ko.compare(a[1],b[1])||ko.compare(a[2],b[2]));
+  const same=rows.filter(r=>r[0]===0).length, MAX=300;
+  sum.textContent=rows.length?('같은 제목 '+same+'개 · 포함 '+(rows.length-same)+'개'+(rows.length>MAX?' (앞의 '+MAX+'개만 표시)':'')):'검색 결과가 없어요';
+  list.innerHTML=rows.slice(0,MAX).map(r=>'<div class="item'+(r[0]===0?' ok':'')+'"><div class="t">'+esc(r[2])+'</div></div>').join('');
+}
+$('q').oninput=()=>{clearTimeout(sTimer);sTimer=setTimeout(search,350)};
+$('q').onkeydown=e=>{if(e.key==='Enter'){search();$('q').blur()}};
+$('sbtn').onclick=search;
 window.addEventListener('load',boot);
 </script></body></html>
