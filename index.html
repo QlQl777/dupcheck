@@ -265,10 +265,15 @@ function titlesFromOcr(text){
   const CATEGORY=/^\S?\s*(비\s*야설|야설|AI\S*)$/;
   const fix=t=>t
     .replace(/([가-힣])(?=\d+-\d+)/g,'$1 ')
-    .replace(/(^|\s)11(\d{3})(?=\s*(\(|\[|완|完))/,'$11-$2')
+    .replace(/(^|\s)1[17](\d{3})(?=\s*(\(|\[|완|完))/,'$11-$2')
     .replace(/(^|\s)1([1-9]\d{2})(?=\s*(\(|\[|완|完))/,'$11-$2')
     .replace(/(\d-\d+)\s*\((?!19[),]|완|完|[^),]*[화권부])[^),]{1,2}(?=[,)])/g,'$1(完')
     .replace(/(^|\s)0급/g,'$1D급')
+    .replace(/(^|\s)5급(?!\s*(공무원|사무관))/g,'$1S급')
+    .replace(/(^|\s)4[^\s]{1,2}들의/g,'$1NPC들의')
+    .replace(/\]\s*[^\[\]가-힣]*\d{1,2}[,.]\d\]?[^가-힣]*$/,']')
+    .replace(/(\d-\d+)\s*[A-Z©~�]{2,}.*$/,'$1')
+    .replace(/(\d부)\s+(58|5E|5%|E|뮤|듀)$/,'$1 完')
     .replace(/(\s*[^가-힣\s\[\]]{0,3})?\s*\[[^\[\]]*\d{1,2}\s*[,.]\s*\d\]\s*$/,'')
     .replace(/(완결|\(完[^)]*\))[^가-힣(]+[가-힣]?$/,'$1')
     .replace(/\s*\[[A-Za-z|\s]{1,8}(\s+\S)?$/,'')
@@ -278,13 +283,13 @@ function titlesFromOcr(text){
   const push=()=>{
     if(!buf.length)return;
     let t=buf.reduce((a,b)=>a+(/[\])]$/.test(a)?' ':'')+b,'');
-    if(file)t=t.replace(/([가-힣])A(?=\s*\.?\s*(txt\b|\(?\+|$))/i,'$1스').replace(/잡개/g,'잡캐').replace(/^(를|렐|롤|탤|뿔|몰|B|E|\|)\s+/,'').replace(/\s*\(?\+\s*\d+\)?.*$/,'').replace(/\.\s*(txt|epub|zip|pdf|7z|rar)\b.*$/i,'').replace(/\.\s*[0-9a-z&\\]{0,3}$/i,'');
+    if(file)t=t.replace(/([가-힣])A(?=\s*\.?\s*(txt\b|\(?\+|$))/i,'$1스').replace(/잡개/g,'잡캐').replace(/^(를|렐|롤|탤|텔|틀|뿔|몰|B|E|\|)\s+/,'').replace(/\s*\(?\+\s*\d+\)?.*$/,'').replace(/\.\s*(txt|epub|zip|pdf|7z|rar)\b.*$/i,'').replace(/\.\s*[0-9a-z&\\]{0,3}$/i,'');
     if(file)t=t.replace(/\s*\btxt\b.*$|(?<=[가-힣\s])A?txt\b.*$/i,'').replace(/\s+(F|FE|R)$/,' 完');
     t=fix(t); if(t.length>=2)out.push(t); buf=[];
   };
   for(const l of L){
     if(file){
-      if(FILE_META.test(l)||/#\s*[\d·•・ㆍ‧‥:.|\\]|\d\.\d{2,}\s*$/.test(l)||/\d\.\s?[\d|]+\s*[KMm]?[Bv8]\s*$/.test(l))push();
+      if(FILE_META.test(l)||/#\s*[-\d·•・ㆍ‧‥:.|\\]|\d\.\d{2,}\s*$/.test(l)||/\d\.\s?[\d|]+\s*[KMm]?[Bv8]\s*$/.test(l))push();
       else if(BUTTON.test(l)){push();buf=[]}
       else{buf.push(l); if(/\+\s?\d{1,2}\)?\s*$/.test(l))push()}
     }else if(board){
