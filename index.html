@@ -278,13 +278,13 @@ function titlesFromOcr(text){
   const push=()=>{
     if(!buf.length)return;
     let t=buf.reduce((a,b)=>a+(/[\])]$/.test(a)?' ':'')+b,'');
-    if(file)t=t.replace(/^(를|렐|롤|탤|뿔|몰|B|E|\|)\s+/,'').replace(/\s*\(?\+\s*\d+\)?.*$/,'').replace(/\.\s*(txt|epub|zip|pdf|7z|rar)\b.*$/i,'').replace(/\.\s*[0-9a-z&\\]{0,3}$/i,'');
+    if(file)t=t.replace(/([가-힣])A(?=\s*\.?\s*(txt\b|\(?\+|$))/i,'$1스').replace(/잡개/g,'잡캐').replace(/^(를|렐|롤|탤|뿔|몰|B|E|\|)\s+/,'').replace(/\s*\(?\+\s*\d+\)?.*$/,'').replace(/\.\s*(txt|epub|zip|pdf|7z|rar)\b.*$/i,'').replace(/\.\s*[0-9a-z&\\]{0,3}$/i,'');
     if(file)t=t.replace(/\s*\btxt\b.*$|(?<=[가-힣\s])A?txt\b.*$/i,'').replace(/\s+(F|FE|R)$/,' 完');
     t=fix(t); if(t.length>=2)out.push(t); buf=[];
   };
   for(const l of L){
     if(file){
-      if(FILE_META.test(l)||/\d\.\s?[\d|]+\s*[KMm]?[Bv8]\s*$/.test(l))push();
+      if(FILE_META.test(l)||/#\s*[\d·•・ㆍ‧‥:.|\\]|\d\.\d{2,}\s*$/.test(l)||/\d\.\s?[\d|]+\s*[KMm]?[Bv8]\s*$/.test(l))push();
       else if(BUTTON.test(l)){push();buf=[]}
       else{buf.push(l); if(/\+\s?\d{1,2}\)?\s*$/.test(l))push()}
     }else if(board){
