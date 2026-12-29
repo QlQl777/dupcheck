@@ -265,9 +265,11 @@ function titlesFromOcr(text){
   const CATEGORY=/^\S?\s*(비\s*야설|야설|AI\S*)$/;
   const fix=t=>t
     .replace(/([가-힣])(?=\d+-\d+)/g,'$1 ')
-    .replace(/(^|\s)11(\d{3})(?=\s*(\(|완|完))/,'$11-$2')
-    .replace(/(^|\s)1([1-9]\d{2})(?=\s*(\(|완|完))/,'$11-$2')
+    .replace(/(^|\s)11(\d{3})(?=\s*(\(|\[|완|完))/,'$11-$2')
+    .replace(/(^|\s)1([1-9]\d{2})(?=\s*(\(|\[|완|完))/,'$11-$2')
     .replace(/(\d-\d+)\s*\((?!19[),]|완|完|[^),]*[화권부])[^),]{1,2}(?=[,)])/g,'$1(完')
+    .replace(/(^|\s)0급/g,'$1D급')
+    .replace(/(\s*[^가-힣\s\[\]]{0,3})?\s*\[[^\[\]]*\d{1,2}\s*[,.]\s*\d\]\s*$/,'')
     .replace(/(완결|\(完[^)]*\))[^가-힣(]+[가-힣]?$/,'$1')
     .replace(/\s*\[[A-Za-z|\s]{1,8}(\s+\S)?$/,'')
     .trim();
@@ -276,13 +278,15 @@ function titlesFromOcr(text){
   const push=()=>{
     if(!buf.length)return;
     let t=buf.reduce((a,b)=>a+(/[\])]$/.test(a)?' ':'')+b,'');
-    if(file)t=t.replace(/^(를|뿔|몰|B|E|\|)\s+/,'').replace(/\s*\(?\+\s*\d+\)?.*$/,'').replace(/\.\s*(txt|epub|zip|pdf|7z|rar)\b.*$/i,'').replace(/\.\s*[0-9a-z&\\]{0,3}$/i,'');
-    if(file)t=t.replace(/\s+F$/,' 完');
+    if(file)t=t.replace(/^(를|렐|롤|탤|뿔|몰|B|E|\|)\s+/,'').replace(/\s*\(?\+\s*\d+\)?.*$/,'').replace(/\.\s*(txt|epub|zip|pdf|7z|rar)\b.*$/i,'').replace(/\.\s*[0-9a-z&\\]{0,3}$/i,'');
+    if(file)t=t.replace(/\s*\btxt\b.*$|(?<=[가-힣\s])A?txt\b.*$/i,'').replace(/\s+(F|FE|R)$/,' 完');
     t=fix(t); if(t.length>=2)out.push(t); buf=[];
   };
   for(const l of L){
     if(file){
-      if(FILE_META.test(l))push(); else if(BUTTON.test(l))buf=[]; else buf.push(l);
+      if(FILE_META.test(l)||/\d\.\s?[\d|]+\s*[KMm]?[Bv8]\s*$/.test(l))push();
+      else if(BUTTON.test(l)){push();buf=[]}
+      else{buf.push(l); if(/\+\s?\d{1,2}\)?\s*$/.test(l))push()}
     }else if(board){
       if(BOARD_META.test(l))push(); else if(CATEGORY.test(l))buf=[]; else buf=[l];
     }else if((l.match(/[가-힣]/g)||[]).length>=2&&!BUTTON.test(l)&&!CATEGORY.test(l)){buf=[l];push()}
@@ -318,11 +322,17 @@ function cleanPixels(p,W,H){
 function mergeOcr(a,b){
   const toks=s=>s.split(/\s+/).filter(Boolean);
   const bl=b.split('\n').map(toks).filter(t=>t.length);
+  let last=-1;
   return a.split('\n').map(line=>{
     const A=toks(line); if(!A.length)return '';
     let best=null,bs=0;
     for(const B of bl){const sc=A.filter(t=>B.includes(t)).length/Math.max(A.length,B.length); if(sc>bs){bs=sc;best=B}}
-    if(!best||bs<0.4)return A.join(' ');
+    if(!best||bs<0.4){
+      const nx=last>=0&&bl[last+1];
+      if(/^[A-Za-z0-9.]{1,6}\s*\(?\+\s?\d/.test(A.join(' '))&&nx&&/^[가-힣]/.test(nx[0])){last++;return nx.join(' ')}
+      last=-1; return A.join(' ');
+    }
+    last=bl.indexOf(best);
     const n=A.length,m=best.length,L=Array.from({length:n+1},()=>new Array(m+1).fill(0));
     for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)L[i][j]=A[i]===best[j]?L[i+1][j+1]+1:Math.max(L[i+1][j],L[i][j+1]);
     const out=[]; let i=0,j=0,ga=[],gb=[];
@@ -340,8 +350,9 @@ async function prepImage(f){
   const url=URL.createObjectURL(f);
   try{
     const img=new Image(); img.src=url; await img.decode();
-    const c=document.createElement('canvas'); c.width=img.naturalWidth; c.height=img.naturalHeight;
-    const x=c.getContext('2d'); x.drawImage(img,0,0);
+    const k=Math.max(1,1080/img.naturalWidth);
+    const c=document.createElement('canvas'); c.width=Math.round(img.naturalWidth*k); c.height=Math.round(img.naturalHeight*k);
+    const x=c.getContext('2d'); x.drawImage(img,0,0,c.width,c.height);
     const d=x.getImageData(0,0,c.width,c.height); cleanPixels(d.data,c.width,c.height);
     x.putImageData(d,0,0); return c;
   }finally{URL.revokeObjectURL(url)}
