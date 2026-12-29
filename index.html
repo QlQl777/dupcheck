@@ -264,7 +264,11 @@ function titlesFromOcr(text){
   const BUTTON=/미리\s*보기|다운\s*로드|모두\s*선택|첨부\s*파일|개\s*파일/;
   const CATEGORY=/^\S?\s*(비\s*야설|야설|AI\S*)$/;
   const fix=t=>t
-    .replace(/(\d)\s*\([듀뮤유%](?=\s*[,)])/g,'$1(完')
+    .replace(/([가-힣])(?=\d+-\d+)/g,'$1 ')
+    .replace(/(^|\s)11(\d{3})(?=\s*(\(|완|完))/,'$11-$2')
+    .replace(/(^|\s)1([2-9]\d{2})(?=\s*(\(|완|完))/,'$11-$2')
+    .replace(/(\d-\d+)\s*\((?!19[),]|완|完|[^),]*[화권부])[^),]{1,2}(?=[,)])/g,'$1(完')
+    .replace(/(완결|\(完[^)]*\))[^가-힣(]+[가-힣]?$/,'$1')
     .replace(/\s*\[[A-Za-z|\s]{1,8}(\s+\S)?$/,'')
     .trim();
   const file=L.some(l=>FILE_META.test(l)), board=!file&&L.some(l=>BOARD_META.test(l));
@@ -291,31 +295,72 @@ function loadTess(){
   if(!tessLoad)tessLoad=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=ok;s.onerror=()=>{tessLoad=null;s.remove();no(new Error('글자 인식 엔진을 내려받지 못했어요'))};document.head.appendChild(s)});
   return tessLoad;
 }
+function cleanPixels(p,W,H){
+  let sum=0; for(let i=0;i<p.length;i+=4)sum+=(p[i]*299+p[i+1]*587+p[i+2]*114)/1000;
+  const dark=sum/(W*H)<128;
+  if(dark){ /* 제목 옆 아이콘 상자를 배경색으로 덮기 */
+    const m=new Uint8Array(W*H);
+    for(let i=0;i<W*H;i++){const r=p[i*4],g=p[i*4+1],b=p[i*4+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b);
+      if((mx>=225&&mn>=130&&mx-mn>=40)||(r>200&&g<60&&b<60))m[i]=1}
+    const boxes=[];
+    for(let i=0;i<W*H;i++){if(m[i]!==1)continue;
+      let x0=W,y0=H,x1=0,y1=0; const st=[i]; m[i]=2;
+      while(st.length){const k=st.pop(),x=k%W,y=(k-x)/W; if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+        for(const n of [x>0?k-1:-1,x<W-1?k+1:-1,k-W,k+W]){if(n>=0&&n<W*H&&m[n]===1){m[n]=2;st.push(n)}}}
+      if(x1-x0>=W/50&&y1-y0>=W/50&&x1-x0<W/8&&y1-y0<W/8)boxes.push([x0,y0,x1,y1]);
+    }
+    for(const [x0,y0,x1,y1] of boxes){const o=(Math.max(0,y0-3)*W+Math.max(0,x0-3))*4,c=[p[o],p[o+1],p[o+2]];
+      for(let y=Math.max(0,y0-2);y<=Math.min(H-1,y1+2);y++)for(let x=Math.max(0,x0-2);x<=Math.min(W-1,x1+2);x++){const k=(y*W+x)*4;p[k]=c[0];p[k+1]=c[1];p[k+2]=c[2]}}
+  }
+  for(let i=0;i<p.length;i+=4){let g=(p[i]*299+p[i+1]*587+p[i+2]*114)/1000; if(dark)g=255-g; p[i]=p[i+1]=p[i+2]=g}
+}
+/* 한영 인식 결과(a)에서 깨진 단어를 한글 전용 인식 결과(b)로 바꾸기 */
+function mergeOcr(a,b){
+  const toks=s=>s.split(/\s+/).filter(Boolean);
+  const bl=b.split('\n').map(toks).filter(t=>t.length);
+  return a.split('\n').map(line=>{
+    const A=toks(line); if(!A.length)return '';
+    let best=null,bs=0;
+    for(const B of bl){const sc=A.filter(t=>B.includes(t)).length/Math.max(A.length,B.length); if(sc>bs){bs=sc;best=B}}
+    if(!best||bs<0.4)return A.join(' ');
+    const n=A.length,m=best.length,L=Array.from({length:n+1},()=>new Array(m+1).fill(0));
+    for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)L[i][j]=A[i]===best[j]?L[i+1][j+1]+1:Math.max(L[i+1][j],L[i][j+1]);
+    const out=[]; let i=0,j=0,ga=[],gb=[];
+    const flush=()=>{ga.forEach((t,k)=>{const u=gb[k];
+      const junk=/[A-Za-z]/.test(t), range=/\d-\d/;
+      out.push(ga.length===gb.length&&((junk&&/^[가-힣]+$/.test(u))||(!range.test(t)&&range.test(u)))?u:t)}); ga=[];gb=[]};
+    while(i<n||j<m){
+      if(i<n&&j<m&&A[i]===best[j]){flush();out.push(A[i]);i++;j++}
+      else if(j>=m||(i<n&&L[i+1][j]>=L[i][j+1]))ga.push(A[i++]); else gb.push(best[j++]);
+    }
+    flush(); return out.join(' ');
+  }).join('\n');
+}
 async function prepImage(f){
   const url=URL.createObjectURL(f);
   try{
     const img=new Image(); img.src=url; await img.decode();
     const c=document.createElement('canvas'); c.width=img.naturalWidth; c.height=img.naturalHeight;
     const x=c.getContext('2d'); x.drawImage(img,0,0);
-    const d=x.getImageData(0,0,c.width,c.height), p=d.data; let sum=0;
-    for(let i=0;i<p.length;i+=4){const g=(p[i]*299+p[i+1]*587+p[i+2]*114)/1000;p[i]=p[i+1]=p[i+2]=g;sum+=g}
-    if(sum/(p.length/4)<128)for(let i=0;i<p.length;i+=4)p[i]=p[i+1]=p[i+2]=255-p[i];
+    const d=x.getImageData(0,0,c.width,c.height); cleanPixels(d.data,c.width,c.height);
     x.putImageData(d,0,0); return c;
   }finally{URL.revokeObjectURL(url)}
 }
 $('shot').onchange=async e=>{
   const files=[...e.target.files]; if(!files.length)return;
   const msg=t=>$('omsg').textContent=t;
-  $('olab').classList.add('off'); let w=null,n=0;
+  $('olab').classList.add('off'); let w=null,w2=null,n=0;
   try{
     msg('글자 인식 준비 중... (처음 한 번은 조금 걸려요)');
     await loadTess();
     w=await Tesseract.createWorker(['kor','eng'],1);
+    w2=await Tesseract.createWorker('kor',1);
     const all=[];
     for(let i=0;i<files.length;i++){
       msg('사진 읽는 중... '+(i+1)+' / '+files.length);
-      const {data}=await w.recognize(await prepImage(files[i]));
-      all.push(...titlesFromOcr(data.text));
+      const img=await prepImage(files[i]);
+      const a=await w.recognize(img), b=await w2.recognize(img);
+      all.push(...titlesFromOcr(mergeOcr(a.data.text,b.data.text)));
     }
     const titles=[...new Set(all)]; n=titles.length;
     if(!n){msg('제목을 찾지 못했어요. 글자가 선명한 캡처로 다시 해 주세요.');return}
@@ -324,6 +369,6 @@ $('shot').onchange=async e=>{
     msg('제목 '+n+'개를 읽었어요. 잘못 읽은 글자는 아래 칸에서 고치고 다시 비교할 수 있어요.');
     if(!$('go').disabled)$('go').click();
   }catch(err){msg('실패: '+(err&&err.message||err))}
-  finally{if(w)w.terminate(); e.target.value=''; $('olab').classList.remove('off')}
+  finally{if(w)w.terminate(); if(w2)w2.terminate(); e.target.value=''; $('olab').classList.remove('off')}
 };
 </script></body></html>
