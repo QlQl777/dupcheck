@@ -50,6 +50,10 @@ textarea{width:100%;min-height:170px;border:1px solid var(--bd);border-radius:10
   <div id="slist" style="max-height:60vh;overflow:auto"></div>
 </div>
 <div class="card">
+  <div class="row" style="margin-bottom:8px">
+    <label class="btn" id="olab">📷 캡처 사진으로 넣기<input id="shot" type="file" accept="image/*" multiple hidden></label>
+  </div>
+  <div class="sub" id="omsg" style="margin-bottom:8px"></div>
   <textarea id="paste" placeholder="여기에 인터넷 목록(제목들)을 붙여넣으세요"></textarea>
   <div class="row" style="margin-top:8px">
     <button class="main" id="go" disabled>비교하기</button>
@@ -252,4 +256,74 @@ $('q').oninput=()=>{clearTimeout(sTimer);sTimer=setTimeout(search,350)};
 $('q').onkeydown=e=>{if(e.key==='Enter'){search();$('q').blur()}};
 $('sbtn').onclick=search;
 window.addEventListener('load',boot);
+/* ---- 캡처 사진에서 제목 읽기 (사진은 폰 안에서만 처리) ---- */
+function titlesFromOcr(text){
+  const L=text.split('\n').map(s=>s.trim()).filter(Boolean);
+  const FILE_META=/#\s*\d+\s*[-·•・ㆍ.]\s*\d/;
+  const BOARD_META=/익명|\d+\s*(초|분|시간|일)\s*전/;
+  const BUTTON=/미리\s*보기|다운\s*로드|모두\s*선택|첨부\s*파일|개\s*파일/;
+  const CATEGORY=/^\S?\s*(비\s*야설|야설|AI\S*)$/;
+  const fix=t=>t
+    .replace(/(\d)\s*\([듀뮤유%](?=\s*[,)])/g,'$1(完')
+    .replace(/\s*\[[A-Za-z|\s]{1,8}(\s+\S)?$/,'')
+    .trim();
+  const file=L.some(l=>FILE_META.test(l)), board=!file&&L.some(l=>BOARD_META.test(l));
+  const out=[]; let buf=[];
+  const push=()=>{
+    if(!buf.length)return;
+    let t=buf.reduce((a,b)=>a+(/[\])]$/.test(a)?' ':'')+b,'');
+    if(file)t=t.replace(/^(를|뿔|몰|B|E|\|)\s+/,'').replace(/\s*\(?\+\s*\d+\)?.*$/,'').replace(/\.\s*(txt|epub|zip|pdf|7z|rar)\b.*$/i,'').replace(/\.\s*[0-9a-z&\\]{0,3}$/i,'');
+    if(file)t=t.replace(/\s+F$/,' 完');
+    t=fix(t); if(t.length>=2)out.push(t); buf=[];
+  };
+  for(const l of L){
+    if(file){
+      if(FILE_META.test(l))push(); else if(BUTTON.test(l))buf=[]; else buf.push(l);
+    }else if(board){
+      if(BOARD_META.test(l))push(); else if(CATEGORY.test(l))buf=[]; else buf=[l];
+    }else if((l.match(/[가-힣]/g)||[]).length>=2&&!BUTTON.test(l)&&!CATEGORY.test(l)){buf=[l];push()}
+  }
+  if(board&&buf.length&&/\d\s*-\s*\d|\d{3,}|[完완]/.test(buf[0]))push(); else if(file&&buf.length&&/\.(txt|epub|zip)/i.test(buf.join('')))push();
+  return out;
+}
+let tessLoad=null;
+function loadTess(){
+  if(!tessLoad)tessLoad=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=ok;s.onerror=()=>{tessLoad=null;s.remove();no(new Error('글자 인식 엔진을 내려받지 못했어요'))};document.head.appendChild(s)});
+  return tessLoad;
+}
+async function prepImage(f){
+  const url=URL.createObjectURL(f);
+  try{
+    const img=new Image(); img.src=url; await img.decode();
+    const c=document.createElement('canvas'); c.width=img.naturalWidth; c.height=img.naturalHeight;
+    const x=c.getContext('2d'); x.drawImage(img,0,0);
+    const d=x.getImageData(0,0,c.width,c.height), p=d.data; let sum=0;
+    for(let i=0;i<p.length;i+=4){const g=(p[i]*299+p[i+1]*587+p[i+2]*114)/1000;p[i]=p[i+1]=p[i+2]=g;sum+=g}
+    if(sum/(p.length/4)<128)for(let i=0;i<p.length;i+=4)p[i]=p[i+1]=p[i+2]=255-p[i];
+    x.putImageData(d,0,0); return c;
+  }finally{URL.revokeObjectURL(url)}
+}
+$('shot').onchange=async e=>{
+  const files=[...e.target.files]; if(!files.length)return;
+  const msg=t=>$('omsg').textContent=t;
+  $('olab').classList.add('off'); let w=null,n=0;
+  try{
+    msg('글자 인식 준비 중... (처음 한 번은 조금 걸려요)');
+    await loadTess();
+    w=await Tesseract.createWorker(['kor','eng'],1);
+    const all=[];
+    for(let i=0;i<files.length;i++){
+      msg('사진 읽는 중... '+(i+1)+' / '+files.length);
+      const {data}=await w.recognize(await prepImage(files[i]));
+      all.push(...titlesFromOcr(data.text));
+    }
+    const titles=[...new Set(all)]; n=titles.length;
+    if(!n){msg('제목을 찾지 못했어요. 글자가 선명한 캡처로 다시 해 주세요.');return}
+    const old=$('paste').value.trim();
+    $('paste').value=(old?old+'\n':'')+titles.join('\n');
+    msg('제목 '+n+'개를 읽었어요. 잘못 읽은 글자는 아래 칸에서 고치고 다시 비교할 수 있어요.');
+    if(!$('go').disabled)$('go').click();
+  }catch(err){msg('실패: '+(err&&err.message||err))}
+  finally{if(w)w.terminate(); e.target.value=''; $('olab').classList.remove('off')}
+};
 </script></body></html>
