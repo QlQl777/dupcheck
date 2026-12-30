@@ -73,10 +73,9 @@ textarea{width:100%;min-height:170px;border:1px solid var(--bd);border-radius:10
   <div class="pickbar">
     <button id="pickAll">다운로드 가능 전체 체크</button>
     <button id="pickNone">선택 해제</button>
-    <button class="main" id="copyPicked">선택 제목 복사 (토키 체크용)</button>
-    <button id="copyBookmarklet">토키 자동체크 코드 복사</button>
+    <button class="main" id="copyPicked">선택 제목 복사</button>
   </div>
-  <div class="sub" id="pickInfo">다운로드 가능한 제목을 체크한 뒤 복사하고, 토키 게시글에서 자동체크 북마클릿을 실행하세요.</div>
+  <div class="sub" id="pickInfo">다운로드 가능한 제목만 선택할 수 있어요.</div>
   <div id="list"></div>
 </div>
 <script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js" onerror="window.PYFAIL=true"></script>
@@ -186,7 +185,7 @@ $('file').onchange=async e=>{
 };
 
 const PICKED=new Set();
-function updatePickInfo(){ $('pickInfo').textContent='선택 '+PICKED.size+'개 · 다운로드 가능 항목만 선택할 수 있어요.'; }
+function updatePickInfo(){ $('pickInfo').textContent='선택 '+PICKED.size+'개'; }
 function render(){
   const list=$('list'); list.innerHTML='';
   document.querySelectorAll('.chips button[data-f]').forEach(b=>b.classList.toggle('on',b.dataset.f===FILTER));
@@ -195,7 +194,7 @@ function render(){
     const d=document.createElement('div'); d.className='item '+r.kind+(r.warn?' warn':'');
     let h='<div class="st">'+esc(r.status)+'</div><div class="t">'+esc(r.title)+(r.psize?' <span class="sub">('+esc(r.psize)+')</span>':'')+'</div>';
     r.olds.forEach(o=>{h+='<div class="o">기존 · '+esc(o)+'</div>'});
-    if(r.kind==='ok') h+='<div class="pick"><input type="checkbox" class="resultPick" data-index="'+i+'" '+(PICKED.has(i)?'checked':'')+'><label>'+esc('토키에서 다운로드할 항목으로 선택')+'</label></div>';
+    if(r.kind==='ok') h+='<div class="pick"><input type="checkbox" class="resultPick" data-index="'+i+'" '+(PICKED.has(i)?'checked':'')+'><label>다운로드할 항목으로 선택</label></div>' ;
     d.innerHTML=h; list.appendChild(d);
   });
   list.querySelectorAll('.resultPick').forEach(c=>c.onchange=()=>{const i=Number(c.dataset.index);if(c.checked)PICKED.add(i);else PICKED.delete(i);updatePickInfo()});
@@ -225,10 +224,8 @@ $('pickNone').onclick=()=>{PICKED.clear();render()};
 $('copyPicked').onclick=()=>{
   const titles=[...PICKED].sort((a,b)=>a-b).map(i=>ROWS[i]?.title).filter(Boolean);
   if(!titles.length){alert('먼저 다운로드할 제목을 체크해 주세요');return}
-  copyText(titles.join('\n')).then(()=>{$('copyPicked').textContent='복사됨 ✓ ('+titles.length+'개)';setTimeout(()=>$('copyPicked').textContent='선택 제목 복사 (토키 체크용)',1800)},()=>alert('복사하지 못했어요'));
+  copyText(titles.join('\n')).then(()=>{const b=$('copyPicked');b.textContent='복사됨 ✓ ('+titles.length+'개)';setTimeout(()=>b.textContent='선택 제목 복사',1800)},()=>alert('복사하지 못했어요'));
 };
-const TOKI_BOOKMARKLET = `javascript:(()=>{const raw=prompt('중복검사 페이지에서 복사한 제목 목록을 붙여넣으세요.');if(!raw)return;const norm=s=>String(s||'').normalize('NFC').toLowerCase().replace(/[\s\u00a0]+/g,'').replace(/[“”‘’]/g,"'");const titles=raw.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);const boxes=[...document.querySelectorAll('input[type=checkbox]')];let done=0,miss=[];for(const title of titles){const key=norm(title);let best=null,bestSize=Infinity;for(const cb of boxes){let el=cb;for(let depth=0;el&&depth<9;depth++,el=el.parentElement){const txt=norm(el.innerText||el.textContent||'');if(txt.includes(key)&&el.querySelectorAll('input[type=checkbox]').length===1){const size=(el.innerText||el.textContent||'').length;if(size<bestSize){best=cb;bestSize=size;}break;}}}if(best){if(!best.checked)best.click();done++;}else miss.push(title);}alert('체크 완료: '+done+'개'+(miss.length?'\n찾지 못한 항목: '+miss.length+'개\n'+miss.slice(0,8).join('\n'):''));})();`;
-$('copyBookmarklet').onclick=()=>copyText(TOKI_BOOKMARKLET).then(()=>alert('자동체크 코드가 복사됐어요. 삼성 인터넷에서 새 북마크를 만든 뒤 URL 주소에 붙여넣어 저장하세요. 토키 게시글에서 그 북마크를 누르면 제목 목록 입력창이 나옵니다.'));
 function copyText(t){
   if(navigator.clipboard&&window.isSecureContext){return navigator.clipboard.writeText(t)}
   return new Promise((ok,no)=>{const a=document.createElement('textarea');a.value=t;a.style.position='fixed';a.style.opacity='0';document.body.appendChild(a);a.focus();a.select();
