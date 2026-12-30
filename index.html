@@ -126,7 +126,7 @@ async function unpack(u,ask){
 async function syncPC(manual){
   $('sync').disabled=true; $('go').disabled=true; $('flab').classList.add('off');
   try{
-    const res=await fetch('titles.dat?t='+Date.now(),{cache:'no-store'});
+    const res=await fetch('https://raw.githubusercontent.com/QLQI777/dupcheck/main/titles.dat?t='+Date.now(),{cache:'no-store',mode:'cors'});
     if(res.status===404){if(manual)$('msg').textContent='아직 PC에서 올린 목록이 없어요';return}
     if(!res.ok)throw new Error('받기 실패 ('+res.status+')');
     const u=new Uint8Array(await res.arrayBuffer());
