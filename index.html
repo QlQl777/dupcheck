@@ -422,6 +422,23 @@ function findUnderlines(p,W,H){
   }
   return out.sort((a,b)=>a.my-b.my);
 }
+/* 밑줄이 없는 게시판 캡처: N·다운로드 아이콘 왼쪽 글자만 제목으로 읽기 (아이콘은 잘라냄) */
+function findIconLines(p,W,H){
+  const m=new Uint8Array(W*H);
+  for(let i=0;i<W*H;i++){const r=p[i*4],g=p[i*4+1],b=p[i*4+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b); if(mx>=225&&mn>=130&&mx-mn>=35)m[i]=1}
+  const bx=[];
+  for(let i=0;i<W*H;i++){if(m[i]!==1)continue;
+    let x0=W,y0=H,x1=0,y1=0,n=0; const st=[i]; m[i]=2;
+    while(st.length){const k=st.pop(),x=k%W,y=(k-x)/W; n++; if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+      for(const q of [x>0?k-1:-1,x<W-1?k+1:-1,k-W,k+W]){if(q>=0&&q<W*H&&m[q]===1){m[q]=2;st.push(q)}}}
+    const w=x1-x0+1,h=y1-y0+1;
+    if(w>=W*0.028&&w<=W*0.055&&h>=W*0.028&&h<=W*0.055&&n>w*h*0.55)bx.push({x0,y0,x1,y1});
+  }
+  bx.sort((a,b)=>a.y0-b.y0||a.x0-b.x0);
+  const rows=[];
+  for(const b of bx){const r=rows.find(r=>Math.abs(r.y0-b.y0)<W*0.015); if(r){r.x0=Math.min(r.x0,b.x0);r.n++}else rows.push({y0:b.y0,y1:b.y1,x0:b.x0,n:1})}
+  return rows.filter(r=>r.x0>W*0.15).map(r=>({x0:Math.round(W*0.036),x1:r.x0-Math.round(W*0.012),my:r.y1+Math.round(W*0.012),px:[]}));
+}
 async function underlineTitles(f,w,w2){
   const url=URL.createObjectURL(f);
   try{
@@ -430,7 +447,8 @@ async function underlineTitles(f,w,w2){
     const c=document.createElement('canvas'); c.width=W; c.height=H;
     const x=c.getContext('2d'); x.drawImage(img,0,0);
     const d=x.getImageData(0,0,W,H), p=d.data;
-    const lines=findUnderlines(p,W,H);
+    let lines=findUnderlines(p,W,H);
+    if(!lines.length)lines=findIconLines(p,W,H);
     if(!lines.length)return {found:0,titles:[]};
     const lum=i=>(p[i]*299+p[i+1]*587+p[i+2]*114)/1000;
     /* 밑줄(테두리 포함)은 지우고 읽기 */
@@ -458,8 +476,8 @@ async function underlineTitles(f,w,w2){
       const icon=i=>{let n=0; for(let y=band[0];y<=band[1];y++){const k=(y*W+i)*4,r=p[k],g=p[k+1],b=p[k+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b); if(mx>=225&&mn>=130&&mx-mn>=35&&!erase[y*W+i])n++} return n>(band[1]-band[0])*0.5};
       const col=i=>{for(let y=band[0];y<=band[1];y++)if(ink(i,y))return true; return false};
       let a=l.x0,b=Math.min(W-1,l.x1);
-      for(let i=Math.round(a+(b-a)*0.5);i<=b;i++)if(icon(i)){b=i-4;break}
-      for(let i=b+1,g=0;i<W&&g<W*0.022;i++){if(icon(i))break; if(col(i)){b=i;g=0}else g++}
+      for(let i=Math.round(a+(b-a)*0.5);i<=b;i++)if(l.px.length&&icon(i)){b=i-4;break}
+      for(let i=b+1,g=0;l.px.length&&i<W&&g<W*0.022;i++){if(icon(i))break; if(col(i)){b=i;g=0}else g++}
       for(let i=a-1,g=0;i>=0&&g<W*0.022;i--){if(col(i)){a=i;g=0}else g++}
       const bx=Math.max(0,a-6), bw=Math.min(W,b+7)-bx;
       const raw=document.createElement('canvas'); raw.width=bw; raw.height=bh;
@@ -521,11 +539,11 @@ $('shot').onchange=async e=>{
       const u=await underlineTitles(files[i],w,w2);
       if(u.found){all.push(...u.titles);continue}
       const r=await badgeTitles(files[i],w2);
-      if(r.found){all.push(...r.titles);continue}
+      if(r.found){all.push(...r.titles.map(cleanTitle));continue}
       await w2.setParameters({tessedit_pageseg_mode:'3'});
       const img=await prepImage(files[i]);
       const a=await w.recognize(img), b=await w2.recognize(img);
-      all.push(...titlesFromOcr(mergeOcr(a.data.text,b.data.text)));
+      all.push(...titlesFromOcr(mergeOcr(a.data.text,b.data.text)).map(cleanTitle));
     }
     const titles=[...new Set(all)]; n=titles.length;
     if(!n){msg('제목을 찾지 못했어요. 글자가 선명한 캡처로 다시 해 주세요.');return}
