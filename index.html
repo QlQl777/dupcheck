@@ -406,6 +406,95 @@ async function badgeTitles(f,w){
     return {found:boxes.length,titles:out};
   }finally{URL.revokeObjectURL(url)}
 }
+/* 노란 밑줄이 있는 캡처: 밑줄 친 제목만 읽기 */
+function findUnderlines(p,W,H){
+  const m=new Uint8Array(W*H);
+  for(let i=0;i<W*H;i++){const r=p[i*4],g=p[i*4+1],b=p[i*4+2]; if(r>215&&g>165&&b<140&&r-b>100)m[i]=1}
+  const out=[];
+  for(let i=0;i<W*H;i++){if(m[i]!==1)continue;
+    let x0=W,y0=H,x1=0,y1=0; const st=[i],px=[]; m[i]=2;
+    while(st.length){const k=st.pop(),x=k%W,y=(k-x)/W; px.push(k); if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+      for(const n of [k-W-1,k-W,k-W+1,k-1,k+1,k+W-1,k+W,k+W+1]){if(n>=0&&n<W*H&&m[n]===1){m[n]=2;st.push(n)}}}
+    const w=x1-x0+1,h=y1-y0+1;
+    if(w<W*0.12||h>W*0.09||w<h*3||px.length>w*W*0.03)continue;
+    const ys=px.map(k=>(k/W)|0).sort((a,b)=>a-b);
+    out.push({x0,x1,y0,y1,my:ys[ys.length>>1],px});
+  }
+  return out.sort((a,b)=>a.my-b.my);
+}
+async function underlineTitles(f,w,w2){
+  const url=URL.createObjectURL(f);
+  try{
+    const img=new Image(); img.src=url; await img.decode();
+    const W=img.naturalWidth,H=img.naturalHeight;
+    const c=document.createElement('canvas'); c.width=W; c.height=H;
+    const x=c.getContext('2d'); x.drawImage(img,0,0);
+    const d=x.getImageData(0,0,W,H), p=d.data;
+    const lines=findUnderlines(p,W,H);
+    if(!lines.length)return {found:0,titles:[]};
+    const lum=i=>(p[i]*299+p[i+1]*587+p[i+2]*114)/1000;
+    /* 밑줄(테두리 포함)은 지우고 읽기 */
+    const erase=new Uint8Array(W*H);
+    for(const l of lines)for(const k of l.px){const cx=k%W,cy=(k-cx)/W;
+      for(let y=Math.max(0,cy-2);y<=Math.min(H-1,cy+2);y++)for(let xx=Math.max(0,cx-2);xx<=Math.min(W-1,cx+2);xx++)erase[y*W+xx]=1}
+    const out=[];
+    for(const l of lines){
+      const top=Math.max(0,Math.round(l.my-W*0.095)), bot=Math.min(H,Math.round(l.my+W*0.03));
+      const hist=new Array(256).fill(0);
+      for(let y=top;y<bot;y++)for(let i=0;i<W;i++)hist[Math.round(lum((y*W+i)*4))]++;
+      const bg=hist.indexOf(Math.max(...hist)), dark=bg<128;
+      const ink=(i,y)=>{const k=y*W+i; if(erase[k])return false; const v=lum(k*4); return Math.abs(v-bg)>70};
+      /* 밑줄 바로 위의 글자 줄 찾기 */
+      const bands=[]; let s=-1,gap=0;
+      for(let y=top;y<=bot;y++){
+        let n=0; if(y<bot)for(let i=l.x0;i<=l.x1;i++)if(ink(i,y))n++;
+        if(n>2){if(s<0)s=y;gap=0}
+        else if(s>=0&&(++gap>3||y===bot)){bands.push([s,y-gap]);s=-1;gap=0}
+      }
+      const band=bands.filter(b=>b[1]-b[0]>=W*0.018&&b[1]-b[0]<=W*0.06&&b[0]<l.my-W*0.015).pop();
+      if(!band)continue;
+      const by=Math.max(0,band[0]-6), bh=Math.min(H,band[1]+7)-by;
+      /* 제목 옆 N·다운로드 아이콘 앞에서 자르기 */
+      const icon=i=>{let n=0; for(let y=band[0];y<=band[1];y++){const k=(y*W+i)*4,r=p[k],g=p[k+1],b=p[k+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b); if(mx>=225&&mn>=130&&mx-mn>=35&&!erase[y*W+i])n++} return n>(band[1]-band[0])*0.5};
+      const col=i=>{for(let y=band[0];y<=band[1];y++)if(ink(i,y))return true; return false};
+      let a=l.x0,b=Math.min(W-1,l.x1);
+      for(let i=Math.round(a+(b-a)*0.5);i<=b;i++)if(icon(i)){b=i-4;break}
+      for(let i=b+1,g=0;i<W&&g<W*0.022;i++){if(icon(i))break; if(col(i)){b=i;g=0}else g++}
+      for(let i=a-1,g=0;i>=0&&g<W*0.022;i--){if(col(i)){a=i;g=0}else g++}
+      const bx=Math.max(0,a-6), bw=Math.min(W,b+7)-bx;
+      const raw=document.createElement('canvas'); raw.width=bw; raw.height=bh;
+      const rg=raw.getContext('2d'), rd=rg.createImageData(bw,bh);
+      for(let y=0;y<bh;y++)for(let i=0;i<bw;i++){const k=(y+by)*W+i+bx, o=(y*bw+i)*4;
+        let v=erase[k]?bg:lum(k*4); v=dark?255-v:v; const back=dark?255-bg:bg;
+        v=Math.max(0,Math.min(255,255-(back-v)*1.4));
+        rd.data[o]=rd.data[o+1]=rd.data[o+2]=v; rd.data[o+3]=255}
+      /* 밑줄이 글자를 가로지른 곳은 위아래 획을 이어 주기 */
+      for(let i=0;i<bw;i++)for(let y=1;y<bh;y++){
+        if(!erase[(y+by)*W+i+bx]||erase[(y-1+by)*W+i+bx])continue;
+        let e=y; while(e<bh&&erase[(e+by)*W+i+bx])e++;
+        if(e<bh&&e-y<=24){const u=rd.data[((y-1)*bw+i)*4], v=rd.data[(e*bw+i)*4];
+          if(u<150&&v<150)for(let j=y;j<e;j++){const o=(j*bw+i)*4; rd.data[o]=rd.data[o+1]=rd.data[o+2]=Math.round((u+v)/2)}}
+        y=e;
+      }
+      rg.putImageData(rd,0,0);
+      const k=Math.max(1,110/bh);
+      const t=document.createElement('canvas'); t.width=Math.round(bw*k)+60; t.height=Math.round(bh*k)+60;
+      const g=t.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,t.width,t.height);
+      g.drawImage(raw,0,0,bw,bh,30,30,t.width-60,t.height-60);
+      await w.setParameters({tessedit_pageseg_mode:'7'}); await w2.setParameters({tessedit_pageseg_mode:'7'});
+      const ra=await w.recognize(t), rb=await w2.recognize(t);
+      const s2=cleanTitle(mergeOcr(ra.data.text,rb.data.text));
+      if(s2.length>=2)out.push(s2);
+    }
+    return {found:lines.length,titles:out};
+  }finally{URL.revokeObjectURL(url)}
+}
+function cleanTitle(t){
+  return t.replace(/\s+/g,' ').replace(/^[\s|\[\]\\\/.,:;'"_-]+|[\s|\\\/.,:;'"_-]+$/g,'')
+    .replace(/(\d)\s*[~—–_=]\s*(?=\d)/g,'$1-').replace(/(\d)\s*-\s*(?=\d)/g,'$1-')
+    .replace(/(^|\s)[<(ς]?(555|<55|55S|5S5|S55|SS5|5SS|55)급/g,'$1SSS급')
+    .replace(/ 1[1-](?=[1-9]\d{2,3}$)/,' 1-').replace(/ 1(?=[1-9]\d{2,3}$)/,' 1-');
+}
 async function prepImage(f){
   const url=URL.createObjectURL(f);
   try{
@@ -429,6 +518,8 @@ $('shot').onchange=async e=>{
     const all=[];
     for(let i=0;i<files.length;i++){
       msg('사진 읽는 중... '+(i+1)+' / '+files.length);
+      const u=await underlineTitles(files[i],w,w2);
+      if(u.found){all.push(...u.titles);continue}
       const r=await badgeTitles(files[i],w2);
       if(r.found){all.push(...r.titles);continue}
       await w2.setParameters({tessedit_pageseg_mode:'3'});
