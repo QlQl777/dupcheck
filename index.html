@@ -479,7 +479,13 @@ async function underlineTitles(f,w,w2){
       for(let i=Math.round(a+(b-a)*0.5);i<=b;i++)if(l.px.length&&icon(i)){b=i-4;break}
       for(let i=b+1,g=0;l.px.length&&i<W&&g<W*0.022;i++){if(icon(i))break; if(col(i)){b=i;g=0}else g++}
       for(let i=a-1,g=0;i>=0&&g<W*0.022;i--){if(col(i)){a=i;g=0}else g++}
-      const bx=Math.max(0,a-6), bw=Math.min(W,b+7)-bx;
+      /* 색깔 있는 배지·🔥(왼쪽)와 댓글 수(오른쪽)는 잘라냄 */
+      const color=i=>{let n=0; for(let y=band[0];y<=band[1];y++){if(erase[y*W+i])continue; const k=(y*W+i)*4,r=p[k],g=p[k+1],bl=p[k+2]; if(Math.max(r,g,bl)-Math.min(r,g,bl)>60&&!(g-bl>60&&g>r*0.8&&r>g*0.9))n++} return n>=3};
+      const mid=(a+b)>>1;
+      let L=Math.max(0,a-6), R=Math.min(W,b+7);
+      for(let i=mid;i>=L;i--)if(color(i)){L=i+5;break}
+      for(let i=mid;i<R;i++)if(color(i)){R=i-4;break}
+      const bx=L, bw=R-L;
       const raw=document.createElement('canvas'); raw.width=bw; raw.height=bh;
       const rg=raw.getContext('2d'), rd=rg.createImageData(bw,bh);
       for(let y=0;y<bh;y++)for(let i=0;i<bw;i++){const k=(y+by)*W+i+bx, o=(y*bw+i)*4;
@@ -501,7 +507,11 @@ async function underlineTitles(f,w,w2){
       g.drawImage(raw,0,0,bw,bh,30,30,t.width-60,t.height-60);
       await w.setParameters({tessedit_pageseg_mode:'7'}); await w2.setParameters({tessedit_pageseg_mode:'7'});
       const ra=await w.recognize(t), rb=await w2.recognize(t);
-      const s2=cleanTitle(mergeOcr(ra.data.text,rb.data.text));
+      const s2=cleanTitle(mergeOcr(ra.data.text,rb.data.text)
+        .replace(/^[^가-힣A-Za-z0-9\[\(]+/,'')
+        .replace(/\s*(…|\.{2,}|⋯)[^가-힣]*$/,'')
+        .replace(/[\s●○•@©®]+$/,'').replace(/ 17(?=[1-9]\d{2}$)/,' 1-'))
+        .replace(/^[가-힣\s]{2,7}\]\s*/,'').replace(/\s*[\(\[]$/,'');
       if(s2.length>=2)out.push(s2);
     }
     return {found:lines.length,titles:out};
